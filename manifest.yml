@@ -1,0 +1,113 @@
+modules:
+  jira:issuePanel:
+    - key: safeship-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: SafeShip Compliance Gate
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  trigger:
+    - key: safeship-on-issue-update
+      function: onIssueUpdatedFn
+      events:
+        - avi:jira:updated:issue
+
+  rovo:agent:
+    - key: safeship-agent
+      name: SafeShip Auditor
+      description: Enforces regulatory release gates (SOC2, RBI, HIPAA) across Jira, Confluence, and developer IDEs.
+      prompt: >
+        You are SafeShip, an autonomous release compliance auditor for regulated software teams.
+        1. Always call check-release-gate first with the Jira issueKey to evaluate deterministic rules and Confluence SOPs.
+        2. Never mark an issue PASS if Segregation of Duties fails, open blocking issues exist, or test evidence is missing.
+        3. When a developer provides test results or security scan logs from their IDE, call submit-compliance-evidence to record cryptographic proof and re-evaluate the gate.
+      conversationStarters:
+        - Check if this issue is cleared for production release
+        - Submit passing test evidence for this issue
+        - Why is this Jira ticket currently blocked?
+      actions:
+        - check-release-gate
+        - submit-compliance-evidence
+
+  action:
+    - key: check-release-gate
+      name: Check Release Gate
+      function: checkGateFn
+      actionVerb: GET
+      description: Evaluates a Jira issue against deterministic governance rules and Confluence policy pages.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: Jira issue key such as PAY-101.
+
+    - key: submit-compliance-evidence
+      name: Submit Compliance Evidence
+      function: submitEvidenceFn
+      actionVerb: CREATE
+      description: Attaches verified test logs or security scan proof, updates the SHA-256 audit hash chain, and re-checks compliance.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: Jira issue key such as PAY-101.
+        evidenceType:
+          title: Evidence Type
+          type: string
+          required: true
+          description: Category such as UNIT_TESTS, SECURITY_SCAN, or PEER_SIGNOFF.
+        evidenceSummary:
+          title: Evidence Summary
+          type: string
+          required: true
+          description: Concise test output, commit hash, or verification details from the IDE.
+
+  rovo:mcp:
+    - key: safeship-mcp
+      name: SafeShip MCP
+      tools:
+        - check-release-gate
+        - submit-compliance-evidence
+
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: onIssueUpdatedFn
+      handler: index.onIssueUpdated
+    - key: checkGateFn
+      handler: index.checkReleaseGateAction
+    - key: submitEvidenceFn
+      handler: index.submitEvidenceAction
+
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - search:confluence
+    - read:space:confluence
+    - write:page:confluence
+    - read:confluence-content.all
+    - write:confluence-content
+    - storage:app
+
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  rovo:
+    tag: safeship
+    description: Release compliance gate and cryptographic evidence tracker across Jira, Confluence, and IDEs.
+    keywords:
+      - compliance
+      - release-gate
+      - audit
+  id: ari:cloud:ecosystem::app/fc2660f8-2eb1-45d2-8f2e-e1e8cbb90dc2
