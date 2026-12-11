@@ -4,6 +4,7 @@ import { kvs } from '@forge/kvs';
 import crypto from 'crypto';
 
 const resolver = new Resolver();
+const MAX_HISTORY_ITEMS = 10;
 
 function computeAuditHash(prevHash, payload) {
     return crypto.createHash('sha256').update(`${prevHash}:${payload}`).digest('hex').slice(0, 16);
@@ -92,6 +93,23 @@ async function evaluateIssueCompliance(issueKey) {
     const prevHash = existing?.auditHash ?? 'GENESIS';
     const auditHash = computeAuditHash(prevHash, `${issueKey}:${verdict}:${evidence.length}:${updatedAt}`);
 
+    const failedControls = checks.filter((c) => !c.passed).map((c) => c.name);
+    const prevHistory = Array.isArray(existing?.history) ? existing.history : [];
+
+    const historyEntry = {
+        verdict,
+        auditHash,
+        prevHash,
+        updatedAt,
+        evidenceCount: evidence.length,
+        summary:
+            verdict === 'PASS'
+                ? `All ${checks.length} controls passed (${evidence.length} evidence item(s)).`
+                : `Blocked on: ${failedControls.join(', ')}.`,
+    };
+
+    const history = [historyEntry, ...prevHistory].slice(0, MAX_HISTORY_ITEMS);
+
     const record = {
         issueKey,
         verdict,
@@ -100,6 +118,7 @@ async function evaluateIssueCompliance(issueKey) {
         evidence,
         auditHash,
         updatedAt,
+        history,
     };
 
     await kvs.set(`audit:${issueKey}`, record);
@@ -203,6 +222,36 @@ export async function submitEvidenceAction(payload) {
     });
 
     return updated;
+}
+
+export async function validateReleaseGate(event) {
+    const issueKey = event?.issue?.key;
+    const targetStatus = event?.transition?.to?.name || 'Done';
+
+    if (!issueKey) {
+        return {
+            result: false,
+            errorMessage: 'SafeShip Gate: Missing issue key during workflow transition.',
+        };
+    }
+
+    const record = await evaluateIssueCompliance(issueKey);
+
+    if (record.verdict !== 'PASS') {
+        const failedControls = record.checks
+            .filter((c) => !c.passed)
+            .map((c) => c.name)
+            .join(', ');
+
+        return {
+            result: false,
+            errorMessage:
+                `SafeShip blocked transition to "${targetStatus}" for ${issueKey} (${record.verdict}, SHA-256: ${record.auditHash}). ` +
+                `Failing controls: ${failedControls}. Resolve them in SafeShip Compliance Gate or via @SafeShip Auditor first.`,
+        };
+    }
+
+    return { result: true };
 }
 
 export const handler = resolver.getDefinitions();

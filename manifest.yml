@@ -8,6 +8,12 @@ modules:
       title: SafeShip Compliance Gate
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
 
+  jira:workflowValidator:
+    - key: safeship-release-gate-validator
+      name: SafeShip Release Gate Validator
+      description: Blocks workflow transitions to Done/Released unless the latest SafeShip compliance audit is PASS.
+      function: validateGateFn
+
   trigger:
     - key: safeship-on-issue-update
       function: onIssueUpdatedFn
@@ -82,6 +88,8 @@ modules:
       handler: index.checkReleaseGateAction
     - key: submitEvidenceFn
       handler: index.submitEvidenceAction
+    - key: validateGateFn
+      handler: index.validateReleaseGate
 
 resources:
   - key: main
